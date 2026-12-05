@@ -240,10 +240,10 @@ local OrbsRemote = FindRemote(LocalPlayer.PlayerScripts, 'Orbs', 'Fire', 'any', 
 local FarmCoinRemote = FindRemote(LocalPlayer.PlayerScripts, 'Pets', 'Fire', 'any', 'Farm') or 'Farm Coin'
 local JoinCoinRemote = FindRemote(LocalPlayer.PlayerScripts, 'Pets', 'Invoke', 'any', 'Join') or 'Join Coin'
 local GetCoinsRemote = FindRemote(LocalPlayer.PlayerScripts, 'Coins', 'Invoke', 'any', 'Get') or 'Get Coins'
-local GoldenRemote = FindRemote(LocalPlayer.PlayerScripts, 'Gold', 'Invoke', 'any', 'Gold') or 'Use Golden Machine'
-local RainbowRemote = FindRemote(LocalPlayer.PlayerScripts, 'Rainbow', 'Invoke', 'any', 'Rainbow') or 'Use Rainbow Machine'
-local FuseRemote = FindRemote(LocalPlayer.PlayerScripts, 'Fuse', 'Invoke', 'any', 'Fuse') or 'Fuse Pets'
-local EnchantRemote = FindRemote(LocalPlayer.PlayerScripts, 'Enchant', 'Invoke', 'any', 'Enchant') or 'Enchant Pet'
+local GoldenRemote = FindRemote(LocalPlayer.PlayerScripts, 'Golden Machine', 'Invoke', 'any', 'Gold') or 'Use Golden Machine'
+local RainbowRemote = FindRemote(LocalPlayer.PlayerScripts, 'Rainbow Machine', 'Invoke', 'any', 'Rainbow') or 'Use Rainbow Machine'
+local FuseRemote = FindRemote(LocalPlayer.PlayerScripts, 'Fuse Pets', 'Invoke', 'any', 'Machine') or 'Fuse Pets'
+local EnchantRemote = FindRemote(LocalPlayer.PlayerScripts, 'Enchant Pets', 'Invoke', 'any', 'Enchant') or 'Enchant Pet'
 
 print(EggRemote, OrbsRemote, FarmCoinRemote, JoinCoinRemote, GetCoinsRemote, GoldenRemote, RainbowRemote, FuseRemote, EnchantRemote)
 
