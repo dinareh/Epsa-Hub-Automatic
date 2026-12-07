@@ -28,7 +28,7 @@ if setidentity then setidentity(8) end
 
 local SettingsFolder = 'EspaHubAutomatic'
 local SettingsFilePath = SettingsFolder .. "/Settings.json"
-local http = game:GetService("HttpService")
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local CoreGui = game:GetService("CoreGui")
 local TextService = game:GetService("TextService")
@@ -68,7 +68,7 @@ local DefaultSettings = {
 local function LoadSettings()
     local path = GetSettingsPath()
     if path and isfile(path) then
-        local success, data = pcall(function() return http:JSONDecode(readfile(path)) end)
+        local success, data = pcall(function() return HttpService:JSONDecode(readfile(path)) end)
         if success and type(data) == "table" then return data end
     end
     return {}
@@ -203,21 +203,26 @@ local CachedIconAsset = nil
 local SyncInitialized = false
 
 local function DownloadBytes(Url)
-    local HttpReq = (syn and syn.request) or (http and http.request) or http_request or request
+    local HttpReq = (syn and type(syn.request) == "function" and syn.request)
+        or (type(http_request) == "function" and http_request)
+        or (type(request) == "function" and request)
+
     if HttpReq then
         local Ok, Res = pcall(function()
             return HttpReq({ Url = Url, Method = "GET" })
         end)
-        if Ok and Res and Res.Body and #Res.Body > 0 and (Res.StatusCode == 200 or Res.StatusCode == nil) then
+        if Ok and type(Res) == "table" and type(Res.Body) == "string" and #Res.Body > 0 and (Res.StatusCode == 200 or Res.StatusCode == nil) then
             return Res.Body
         end
     end
 
-    local Ok, Body = pcall(function()
-        return game:HttpGet(Url)
-    end)
-    if Ok and Body and #Body > 0 then
-        return Body
+    if type(game.HttpGet) == "function" then
+        local Ok, Body = pcall(function()
+            return game:HttpGet(Url)
+        end)
+        if Ok and type(Body) == "string" and #Body > 0 then
+            return Body
+        end
     end
 
     return nil
@@ -232,7 +237,7 @@ local function InitIconAsset()
         return nil
     end
 
-    if not (isfile and writefile and getcustomasset) then
+    if not (type(isfile) == "function" and type(writefile) == "function" and type(getcustomasset) == "function") then
         CachedIconAsset = SyncConfig.FallbackIconId
         return CachedIconAsset
     end
@@ -260,7 +265,7 @@ local function InitIconAsset()
         local Ok, Asset = pcall(function()
             return getcustomasset(SyncConfig.IconFileName)
         end)
-        if Ok and Asset and Asset ~= "" then
+        if Ok and type(Asset) == "string" and Asset ~= "" then
             CachedIconAsset = Asset
             return CachedIconAsset
         end
@@ -706,7 +711,7 @@ local function SaveCurrentSettings()
 
     local path = GetSettingsPath()
     if path then
-        pcall(function() writefile(path, http:JSONEncode(Settings)) end)
+        pcall(function() writefile(path, HttpService:JSONEncode(Settings)) end)
     end
 
     if RefreshIgnoredHighlights then
