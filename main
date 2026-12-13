@@ -1794,16 +1794,32 @@ EnchantTab:Button({
 BuildPetList()
 
 local function PetHasDesiredEnchant(pet)
-    if not pet or not pet.raw then return false end
+    if not pet then return false end
+
     for powerName, levels in pairs(TargetEnchants) do
-        local ok, has, lvl = pcall(function()
-            if Shared and type(Shared.HasPower) == "function" then
-                return Shared.HasPower(pet.raw, powerName)
+        if type(levels) == "table" then
+            if Shared and type(Shared.HasPower) == "function" and pet.raw then
+                local ok, has, lvl = pcall(function()
+                    return Shared.HasPower(pet.raw, powerName)
+                end)
+                if ok and has and lvl and levels[tonumber(lvl)] == true then
+                    return true
+                end
             end
-            return false, nil
-        end)
-        if ok and has and levels[tonumber(lvl)] then return true end
+
+            if type(pet.powers) == "table" then
+                for _, p in pairs(pet.powers) do
+                    if type(p) == "table" and tostring(p[1]) == tostring(powerName) then
+                        local pLvl = tonumber(p[2])
+                        if pLvl and levels[pLvl] == true then
+                            return true
+                        end
+                    end
+                end
+            end
+        end
     end
+
     return false
 end
 
@@ -1982,29 +1998,35 @@ end)()
 
 task.spawn(function()
     while not _G.StopHub do
-        task.wait(EnchantDelay)
-        if not AutoEnchant then continue end
-        local SelectedUIDs = GetSelectedUIDs()
-        if #SelectedUIDs == 0 then continue end
-        local Data = SafeGetSave()
-        local petsList = ExtractPetsFromSave(Data)
-        if #petsList == 0 then continue end
-        for _, petUid in ipairs(SelectedUIDs) do
-            local petObj
-            for _, p in ipairs(petsList) do
-                if p.uid == petUid then petObj = p; break end
-            end
-            if petObj and not PetHasDesiredEnchant(petObj) then
-                pcall(function() Network.Invoke(EnchantRemote, petUid) end)
-                task.wait(EnchantDelay)
-                pcall(function()
-                    if Save and type(Save.Update) == "function" then
-                        Save.Update(LocalPlayer)
+        if AutoEnchant then
+            local SelectedUIDs = GetSelectedUIDs()
+            if #SelectedUIDs > 0 then
+                local Data = SafeGetSave()
+                local petsList = ExtractPetsFromSave(Data)
+                if #petsList > 0 then
+                    for _, petUid in ipairs(SelectedUIDs) do
+                        local petObj = nil
+                        for _, p in ipairs(petsList) do
+                            if tostring(p.uid) == tostring(petUid) then
+                                petObj = p
+                                break
+                            end
+                        end
+                        if petObj and not PetHasDesiredEnchant(petObj) then
+                            pcall(function() Network.Invoke(EnchantRemote, petObj.uid) end)
+                            task.wait(0.2)
+                            pcall(function()
+                                if Save and type(Save.Update) == "function" then
+                                    Save.Update(LocalPlayer)
+                                end
+                            end)
+                            break
+                        end
                     end
-                end)
-                break
+                end
             end
         end
+        task.wait(math.max(tonumber(EnchantDelay) or 1.5, 0.1))
     end
 end)
 
