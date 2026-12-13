@@ -23,8 +23,12 @@ end
 _G.EspaIngame = true
 _G.StopHub = false
 
-if setthreadidentity then setthreadidentity(8) end
-if setidentity then setidentity(8) end
+local function RestoreIdentity()
+    if setthreadidentity then pcall(setthreadidentity, 8) end
+    if setidentity then pcall(setidentity, 8) end
+end
+
+RestoreIdentity()
 
 local SettingsFolder = 'EspaHubAutomatic'
 local SettingsFilePath = SettingsFolder .. "/Settings.json"
@@ -38,7 +42,7 @@ local Mouse = LocalPlayer:GetMouse()
 
 local function GetSettingsPath()
     if isfolder and makefolder and writefile and readfile then
-        if not isfolder(SettingsFolder) then makefolder(SettingsFolder) end
+        if not isfolder(SettingsFolder) then pcall(makefolder, SettingsFolder) end
         return SettingsFilePath
     end
     return nil
@@ -730,6 +734,84 @@ local Save = Library.Save
 local Directory = Library.Directory
 local Shared = Library.Shared
 
+local function SafeGetSave()
+    if not Save or type(Save.Get) ~= "function" then return nil end
+    local done = false
+    local result = nil
+    task.spawn(function()
+        local ok, data = pcall(function()
+            return Save.Get()
+        end)
+        if ok and type(data) == "table" then
+            if type(data.Save) == "table" and type(data.Pets) ~= "table" then
+                result = data.Save
+            else
+                result = data
+            end
+        end
+        done = true
+    end)
+    local start = os.clock()
+    while not done and (os.clock() - start) < 3 do
+        task.wait()
+    end
+    RestoreIdentity()
+    return result
+end
+
+local function NormalizePetEntry(petKey, pet)
+    if type(pet) ~= "table" then return nil end
+    local petId = pet.id or pet.ID or pet.PetId or pet.petId
+    if petId == nil then return nil end
+    local uid = pet.uid or pet.UID or pet.u or (type(petKey) == "string" and petKey) or tostring(petKey or "")
+    if uid == "" then return nil end
+    return {
+        raw = pet,
+        id = tostring(petId),
+        uid = tostring(uid),
+        nk = pet.nk or pet.Nickname or pet.nickname,
+        r = pet.r == true or pet.Rainbow == true or pet.rb == true,
+        g = pet.g == true or pet.Gold == true or pet.Golden == true or pet.gd == true,
+        dm = pet.dm == true or pet.DarkMatter == true,
+        sh = pet.sh == true or pet.Shiny == true,
+        hc = pet.hc == true or pet.Hardcore == true,
+        gh = pet.gh == true or pet.Ghost == true,
+        mj = pet.mj == true or pet.Majesty == true,
+        l = pet.l == true or pet.Locked == true,
+        powers = pet.powers or pet.Enchants or pet.enchants
+    }
+end
+
+local function ExtractPetsFromSave(saveData)
+    local list = {}
+    if type(saveData) ~= "table" then return list end
+
+    local containers = {}
+    if type(saveData.Pets) == "table" then
+        table.insert(containers, saveData.Pets)
+    end
+    if type(saveData.Inventory) == "table" then
+        if type(saveData.Inventory.Pets) == "table" then
+            table.insert(containers, saveData.Inventory.Pets)
+        elseif type(saveData.Inventory.Pet) == "table" then
+            table.insert(containers, saveData.Inventory.Pet)
+        end
+    end
+
+    local seenUid = {}
+    for _, container in ipairs(containers) do
+        for k, v in pairs(container) do
+            local entry = NormalizePetEntry(k, v)
+            if entry and not seenUid[entry.uid] then
+                seenUid[entry.uid] = true
+                table.insert(list, entry)
+            end
+        end
+    end
+
+    return list
+end
+
 local Orbs = {}
 local EquippedPets = {}
 
@@ -740,13 +822,13 @@ local function ClearAllHighlights()
     if coinsFolder then
         for _, obj in ipairs(coinsFolder:GetDescendants()) do
             if obj:IsA("Highlight") and obj.Name == HighlightTag then
-                obj:Destroy()
+                pcall(function() obj:Destroy() end)
             end
         end
     end
     for _, obj in ipairs(workspace:GetDescendants()) do
         if obj:IsA("Highlight") and obj.Name == HighlightTag then
-            obj:Destroy()
+            pcall(function() obj:Destroy() end)
         end
     end
 end
@@ -851,8 +933,16 @@ Modal:Label({ Text = "Enable Bypass?", TextSize = 18 })
 Modal:Label({ Text = 'If not working, rejoin and choose another answer' })
 local Row = Modal:Row()
 Row:Button({ Text = 'Yes', Callback = function()
-    hookfunction(debug.getupvalue(Network.Invoke, 1), function(...) return true end)
-    hookfunction(debug.getupvalue(Network.Fired, 1), function(...) return true end)
+    pcall(function()
+        if Network and Network.Invoke then
+            local up = debug.getupvalue(Network.Invoke, 1)
+            if type(up) == "function" then hookfunction(up, function(...) return true end) end
+        end
+        if Network and Network.Fired then
+            local up2 = debug.getupvalue(Network.Fired, 1)
+            if type(up2) == "function" then hookfunction(up2, function(...) return true end) end
+        end
+    end)
     Modal:Close()
     task.wait(0.5)
     _G.Window:SetVisible(true)
@@ -892,6 +982,28 @@ MainTab:InputText({ Label = 'Egg Amount (Method 2)', PlaceHolder = '1', Value = 
     Callback = function(self) local vall = tonumber(self:GetValue()); if vall and vall > 0 then EggAmount = vall; SaveCurrentSettings() end end })
 MainTab:Checkbox({ Label = 'Auto Buy Egg (Method 2)', Value = AutoBuyEgg2,
     Callback = function(self, Value) _G.AutoBuyEgg2 = Value; AutoBuyEgg2 = Value; SaveCurrentSettings() end })
+MainTab:Button({
+    Text = 'Disable Animation',
+    Callback = function()
+        pcall(function()
+            local signal = Network and Network.Fired and Network.Fired("Open Egg")
+            if signal and type(getconnections) == "function" then
+                local connections = getconnections(signal)
+                if type(connections) == "table" then
+                    for _, con in ipairs(connections) do
+                        pcall(function()
+                            if con and con.Disconnect then
+                                con:Disconnect()
+                            elseif con and con.Disable then
+                                con:Disable()
+                            end
+                        end)
+                    end
+                end
+            end
+        end)
+    end
+})
 MainTab:Separator()
 MainTab:Checkbox({ Label = 'Claim Orbs', Value = ClaimOrbs,
     Callback = function(self, Value) _G.ClaimOrbs = Value; ClaimOrbs = Value; SaveCurrentSettings() end })
@@ -1138,7 +1250,7 @@ RefreshIgnoredHighlights = function()
             local targetAdornee = GetCoinHighlightTarget(child)
             if targetAdornee then
                 local existing = targetAdornee:FindFirstChild(HighlightTag)
-                if existing then existing:Destroy() end
+                if existing then pcall(function() existing:Destroy() end) end
             end
         end
     end
@@ -1162,9 +1274,9 @@ local function MatchesPetName(pet, targetName)
 end
 
 local function CraftMachineRows(tableData, isRainbow)
-    local saveData = Save.Get()
-    local petsData = saveData and saveData.Pets
-    if not petsData then return end
+    local saveData = SafeGetSave()
+    local petsData = ExtractPetsFromSave(saveData)
+    if #petsData == 0 then return end
 
     local odds = isRainbow and ((Shared and Shared.RainbowMachineOdds) or {}) or ((Shared and Shared.GoldMachineOdds) or {})
     local remote = isRainbow and RainbowRemote or GoldenRemote
@@ -1212,9 +1324,9 @@ local function CraftMachineRows(tableData, isRainbow)
 end
 
 local function FusePets()
-    local saveData = Save.Get()
-    local petsData = saveData and saveData.Pets
-    if not petsData then return end
+    local saveData = SafeGetSave()
+    local petsData = ExtractPetsFromSave(saveData)
+    if #petsData == 0 then return end
 
     for _, rowData in ipairs(FuseTableData) do
         local targetName = rowData.Name:GetValue()
@@ -1483,11 +1595,9 @@ FuseTab:Label({
 })
 
 local function GetPetEligible(pet)
-    local def = Directory.Pets[pet.id]
-    if not def then return false end
-    if def.isPremium then return false end
-    if def.rarity == "Exclusive" then return false end
-    if def.rarity == "Mythical" then return false end
+    if type(pet) ~= "table" or not pet.id or not pet.uid or pet.uid == "" then
+        return false
+    end
     return true
 end
 
@@ -1532,12 +1642,15 @@ EnchantTab:Checkbox({ Label = 'Auto Enchant', Value = AutoEnchant,
     Callback = function(self, Value) AutoEnchant = Value; _G.AutoEnchant = Value; SaveCurrentSettings() end })
 
 local function BuildEnchantList()
+    local powersDir = Directory and Directory.Powers
+    if type(powersDir) ~= "table" then return end
+
     local PowersByCategory = {}
-    for powerName, powerData in pairs(Directory.Powers) do
-        if powerData.canDrop ~= false then
-            local category = powerData.Name or "Other"
+    for powerName, powerData in pairs(powersDir) do
+        if type(powerData) == "table" and powerData.canDrop ~= false then
+            local category = tostring(powerData.Name or "Other")
             if not PowersByCategory[category] then PowersByCategory[category] = {} end
-            table.insert(PowersByCategory[category], { Name = powerName, Data = powerData })
+            table.insert(PowersByCategory[category], { Name = tostring(powerName), Data = powerData })
         end
     end
     EnchantTab:Separator({ Text = "Enchants" })
@@ -1545,19 +1658,22 @@ local function BuildEnchantList()
         local Header = EnchantTab:CollapsingHeader({ Title = category })
         for _, power in ipairs(powers) do
             local powerName = power.Name
-            local maxLevel = #power.Data.tiers
-            local PowerHeader = Header:CollapsingHeader({ Title = powerName })
-            TargetEnchants[powerName] = TargetEnchants[powerName] or {}
-            for level = 1, maxLevel do
-                local tierTitle = power.Data.tiers[level].title or ("Level " .. level)
-                PowerHeader:Checkbox({
-                    Label = tierTitle,
-                    Value = TargetEnchants[powerName][level] or false,
-                    Callback = function(self, Value)
-                        TargetEnchants[powerName][level] = Value
-                        SaveCurrentSettings()
-                    end
-                })
+            local tiers = type(power.Data.tiers) == "table" and power.Data.tiers or {}
+            local maxLevel = #tiers
+            if maxLevel > 0 then
+                local PowerHeader = Header:CollapsingHeader({ Title = powerName })
+                TargetEnchants[powerName] = TargetEnchants[powerName] or {}
+                for level = 1, maxLevel do
+                    local tierTitle = (type(tiers[level]) == "table" and tiers[level].title) or ("Level " .. level)
+                    PowerHeader:Checkbox({
+                        Label = tostring(tierTitle),
+                        Value = TargetEnchants[powerName][level] or false,
+                        Callback = function(self, Value)
+                            TargetEnchants[powerName][level] = Value
+                            SaveCurrentSettings()
+                        end
+                    })
+                end
             end
         end
     end
@@ -1580,49 +1696,75 @@ local function FilterPetButtons()
 end
 
 local function BuildPetList()
+    RestoreIdentity()
     for _, data in ipairs(PetButtons) do
         pcall(function() data.Button:Remove() end)
     end
     table.clear(PetButtons)
 
-    local Data = Save.Get()
-    if not Data or not Data.Pets then return end
+    local Data = SafeGetSave()
+    local petsList = ExtractPetsFromSave(Data)
+    if #petsList == 0 then return end
+
+    local PetsDir = (Directory and Directory.Pets) or {}
+    local PowersDir = (Directory and Directory.Powers) or {}
+
     local EligiblePets = {}
-    for _, pet in ipairs(Data.Pets) do
-        if GetPetEligible(pet) then table.insert(EligiblePets, pet) end
-    end
-    table.sort(EligiblePets, function(a, b)
-        local nameA = a.nk or (Directory.Pets[a.id] and Directory.Pets[a.id].name) or "Unknown"
-        local nameB = b.nk or (Directory.Pets[b.id] and Directory.Pets[b.id].name) or "Unknown"
-        return nameA < nameB
-    end)
-    for _, pet in ipairs(EligiblePets) do
-        local def = Directory.Pets[pet.id]
-        local petName = def.name
-        if pet.r then petName = "Rainbow " .. petName
-        elseif pet.g then petName = "Golden " .. petName end
-        if pet.dm then petName = "Dark Matter " .. petName end
-        if pet.nk then petName = petName .. " (" .. pet.nk .. ")" end
-        local EnchantString = ""
-        if pet.powers and #pet.powers > 0 then
-            local Enchants = {}
-            for _, p in ipairs(pet.powers) do
-                local pName = p[1]
-                local pLvl = p[2]
-                local tierTitle = pName
-                if Directory.Powers[pName] and Directory.Powers[pName].tiers and Directory.Powers[pName].tiers[pLvl] then
-                    tierTitle = Directory.Powers[pName].tiers[pLvl].title
-                end
-                table.insert(Enchants, tierTitle)
-            end
-            EnchantString = " | " .. table.concat(Enchants, ", ")
+    for _, pet in ipairs(petsList) do
+        if GetPetEligible(pet) then
+            table.insert(EligiblePets, pet)
         end
-        local Btn = EnchantTab:Button({
-            Text = "[Add] " .. petName .. EnchantString,
-            Callback = function() AddUIDToInput(pet.uid) end
-        })
-        table.insert(PetButtons, { Button = Btn, Name = petName, UID = pet.uid })
     end
+
+    table.sort(EligiblePets, function(a, b)
+        local defA = PetsDir[tostring(a.id)]
+        local defB = PetsDir[tostring(b.id)]
+        local nameA = tostring((type(a.nk) == "string" and a.nk ~= "" and a.nk) or (defA and defA.name) or a.id or "")
+        local nameB = tostring((type(b.nk) == "string" and b.nk ~= "" and b.nk) or (defB and defB.name) or b.id or "")
+        return string.lower(nameA) < string.lower(nameB)
+    end)
+
+    RestoreIdentity()
+    for _, pet in ipairs(EligiblePets) do
+        pcall(function()
+            RestoreIdentity()
+            local def = PetsDir[tostring(pet.id)]
+            local petName = tostring((def and def.name) or pet.id)
+            if pet.r then petName = "Rainbow " .. petName
+            elseif pet.g then petName = "Golden " .. petName end
+            if pet.dm then petName = "Dark Matter " .. petName end
+            if type(pet.nk) == "string" and pet.nk ~= "" then
+                petName = petName .. " (" .. pet.nk .. ")"
+            end
+
+            local EnchantString = ""
+            if type(pet.powers) == "table" then
+                local Enchants = {}
+                for _, p in pairs(pet.powers) do
+                    if type(p) == "table" and p[1] then
+                        local pName = tostring(p[1])
+                        local pLvl = tonumber(p[2])
+                        local tierTitle = pName
+                        local pDef = PowersDir[pName]
+                        if pLvl and pDef and type(pDef.tiers) == "table" and type(pDef.tiers[pLvl]) == "table" and pDef.tiers[pLvl].title then
+                            tierTitle = tostring(pDef.tiers[pLvl].title)
+                        end
+                        table.insert(Enchants, tierTitle)
+                    end
+                end
+                if #Enchants > 0 then
+                    EnchantString = " | " .. table.concat(Enchants, ", ")
+                end
+            end
+
+            local Btn = EnchantTab:Button({
+                Text = "[Add] " .. petName .. EnchantString,
+                Callback = function() AddUIDToInput(pet.uid) end
+            })
+            table.insert(PetButtons, { Button = Btn, Name = petName, UID = pet.uid })
+        end)
+    end
+
     FilterPetButtons()
 end
 
@@ -1641,25 +1783,40 @@ EnchantTab:InputText({
 EnchantTab:Button({
     Text = 'Refresh Pets',
     Callback = function()
-        pcall(function() Save.Update(LocalPlayer) end)
+        pcall(function()
+            if Save and type(Save.Update) == "function" then
+                Save.Update(LocalPlayer)
+            end
+        end)
         BuildPetList()
     end
 })
 BuildPetList()
 
 local function PetHasDesiredEnchant(pet)
+    if not pet or not pet.raw then return false end
     for powerName, levels in pairs(TargetEnchants) do
-        local has, lvl = Shared.HasPower(pet, powerName)
-        if has and levels[tonumber(lvl)] then return true end
+        local ok, has, lvl = pcall(function()
+            if Shared and type(Shared.HasPower) == "function" then
+                return Shared.HasPower(pet.raw, powerName)
+            end
+            return false, nil
+        end)
+        if ok and has and levels[tonumber(lvl)] then return true end
     end
     return false
 end
 
 local function UpdateEquippedPets()
     table.clear(EquippedPets)
-    local equippedPets = PetCmds.GetEquipped(LocalPlayer)
-    for _, pet in pairs(equippedPets) do
-        if pet and pet.uid then table.insert(EquippedPets, pet.uid) end
+    local ok, equippedPets = pcall(function()
+        return PetCmds and PetCmds.GetEquipped and PetCmds.GetEquipped(LocalPlayer)
+    end)
+    if ok and type(equippedPets) == "table" then
+        for _, pet in pairs(equippedPets) do
+            local uid = type(pet) == "table" and (pet.uid or pet.UID or pet.u) or nil
+            if uid then table.insert(EquippedPets, tostring(uid)) end
+        end
     end
 end
 
@@ -1705,14 +1862,14 @@ end)
 task.spawn(function()
     while not _G.StopHub do
         task.wait(EggDelay)
-        if AutoBuyEgg then Network.Invoke(EggRemote, EggName, x3Eggs, x8Eggs, MaxEggs) end
+        if AutoBuyEgg then pcall(function() Network.Invoke(EggRemote, EggName, x3Eggs, x8Eggs, MaxEggs) end) end
     end
 end)
 
 task.spawn(function()
     while not _G.StopHub do
         task.wait(EggDelay)
-        if AutoBuyEgg2 then Network.Invoke(EggRemote, EggName, EggAmount) end
+        if AutoBuyEgg2 then pcall(function() Network.Invoke(EggRemote, EggName, EggAmount) end) end
     end
 end)
 
@@ -1720,11 +1877,11 @@ task.spawn(function()
     while not _G.StopHub do
         task.wait(0.33)
         if ClaimOrbs then
-            local orbsContainer = Library.Things:FindFirstChild("Orbs")
+            local orbsContainer = Library.Things and Library.Things:FindFirstChild("Orbs")
             if orbsContainer then
                 for _, Orb in pairs(orbsContainer:GetChildren()) do table.insert(Orbs, Orb.Name) end
                 if #Orbs > 0 then
-                    Network.Fire(OrbsRemote, Orbs)
+                    pcall(function() Network.Fire(OrbsRemote, Orbs) end)
                     table.clear(Orbs)
                 end
             end
@@ -1829,17 +1986,22 @@ task.spawn(function()
         if not AutoEnchant then continue end
         local SelectedUIDs = GetSelectedUIDs()
         if #SelectedUIDs == 0 then continue end
-        local Data = Save.Get()
-        if not Data or not Data.Pets then continue end
+        local Data = SafeGetSave()
+        local petsList = ExtractPetsFromSave(Data)
+        if #petsList == 0 then continue end
         for _, petUid in ipairs(SelectedUIDs) do
             local petObj
-            for _, p in ipairs(Data.Pets) do
+            for _, p in ipairs(petsList) do
                 if p.uid == petUid then petObj = p; break end
             end
             if petObj and not PetHasDesiredEnchant(petObj) then
                 pcall(function() Network.Invoke(EnchantRemote, petUid) end)
                 task.wait(EnchantDelay)
-                pcall(function() Save.Update(LocalPlayer) end)
+                pcall(function()
+                    if Save and type(Save.Update) == "function" then
+                        Save.Update(LocalPlayer)
+                    end
+                end)
                 break
             end
         end
